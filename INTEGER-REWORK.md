@@ -1,120 +1,68 @@
-# Integer Reimplementation — Design Intent & Invitation
+# Integer Rework: Decision Record
 
-> Current status: the Hermetic Hash and Magnum Opus cipher use floating-point arithmetic internally (`f64`, `sin`, `cos`, DFT). This is appropriate for illustrative/educational use but disqualifies them as production cryptography, because IEEE 754 does not guarantee bit-identical output across platforms.
->
-> This document describes what a principled integer-only reimplementation should preserve (the seven-principle framing) and what it can freely replace (the internal mixing functions). The goal is to invite contribution from anyone with cryptography background who finds the framing interesting.
+Version 0.1 of the hash and the cipher used `f64`, `sin`, `cos` and a Fourier transform. Two math libraries gave two different digests for the same message. This page used to invite someone to redo them on integers, and listed three possible designs. The work is done. This page now records what was chosen and why.
 
----
+The code is [`src/athanor.rs`](src/athanor.rs). The byte-level description is in [SPECIFICATION.md](SPECIFICATION.md).
 
-## What to preserve
+## The choice
 
-The framing is the contribution. An integer reimplementation should keep:
+**A sponge over an ARX permutation.** One 1024-bit state, sixteen 64-bit words. Additions, rotations and XORs mix it. The hash and the cipher are two uses of the same machine.
 
-1. **Seven internal state components**, one per hermetic principle, each named:
-   - `essence` (Mentalism)
-   - `veil` (Correspondence)
-   - `spectrum` (Vibration)
-   - `poles` (Polarity)
-   - `rhythms` (Rhythm)
-   - `causal` accumulator (Causality)
-   - `seeds` — generative + formative (Generation)
+| Option | Why it was or was not chosen |
+|---|---|
+| **Sponge** | Chosen for the structure. The hash, the cipher, the tag, the key forge and the causal ids all need the same thing: take in any bytes, give out any number of bytes. One construction does all five, so there is one thing to test and one thing to attack. |
+| **ARX** | Chosen for the permutation inside the sponge. No tables, short code, the same result on every platform, and a mixing function with years of public study that could be reused as it is. |
+| **Feistel** | Not chosen. Its gift is that any round function becomes invertible. A stream cipher and a hash do not need to run backwards, and the hard part, a good round function, would still be ours to invent. |
+| **A number-theoretic transform inside the hash** | Not chosen. It would make "Vibration" literal in stage II, but the transform is linear, so it adds no strength by itself and it is slower. The exact transform lives in `principles/vibration.rs`, where it has laws of its own. In the hash, "Vibration" is a metaphor and the code says so. |
 
-2. **The seven-stage hash composition** (alchemical names, each mapped to a principle):
-   - I. Calcination · II. Dissolution · III. Separation · IV. Conjunction · V. Fermentation · VI. Distillation · VII. Coagulation
+Designing a new mixing function would have been the wrong kind of ambition. The function G is taken from BLAKE2b ([RFC 7693, section 3.1](https://www.rfc-editor.org/rfc/rfc7693#section-3.1)) without its message words.
 
-3. **The trait architecture** in `src/principles/` — each principle remains a Rust trait with its axioms. The trait abstractions do not depend on floating-point.
+## The parameters
 
-4. **XOR self-inverse** for the cipher (*Solve et Coagula* symmetry). Encryption and decryption are the same operation applied to the keystream.
+**Capacity: 512 bits. Rate: 512 bits.** If the permutation behaved like a random one, generic attacks on a sponge would cost about 2^(capacity/2) = 2^256 calls ([Bertoni et al., 2008](https://doi.org/10.1007/978-3-540-78967-3_11)). For a 256-bit output the output length is then the limit: about 2^128 work to find a collision. Nobody has shown that this permutation behaves like a random one. The numbers say that the *structure* is not the weak point.
 
-5. **Zero external crypto dependencies.** The current crate uses only `std` (and `num-traits` for trait bounds). That should remain true. No linking to `ring`, `aes`, etc.
+**Rounds: 14.** Twice seven. The analysis measures full diffusion after 2 rounds (`analysis.txt`, part 6), so 14 leaves 7 times that. BLAKE2b uses 12 rounds of the same function. Diffusion is not a bound on any attack, and the margin is a guess, not a proof.
 
-6. **The illustrative + educational framing.** Even a good integer reimplementation should be clearly documented as "research artifact" until it has survived public cryptanalysis.
+**A different beat in every round.** Round r XORs r × `0x9e3779b97f4a7c15` into the rhythm word. Without it, all rounds would be equal, and a state made of four equal columns would stay that way forever.
 
-## What can freely change
+**Padding: `0x01`, zeros, `0x80`.** Always added, so no two messages share a padded form. If only one byte is left in the block, it is `0x81`.
 
-The *internals*. Specifically:
+**Domains.** Hash, keystream, tag, forge and causal ids each start from a different capacity. The same bytes given to two of them give unrelated outputs. The hash of a message says nothing about a keystream.
 
-- All floating-point state (`f64` → `u64` / `u128`).
-- The DFT in Vibration → integer mixing (e.g., NTT over a prime field, ARX rounds, rotations).
-- `sin`, `cos`, `sqrt` on floats → integer constants and bit operations.
-- The coagulation step that XOR-folds `f64::to_bits()` → a proper integer finalization function.
-- The specific non-linear mixing functions in Conjunction and Fermentation.
+**Encoding.** The cipher has three inputs. Gluing them together would make key `ab` with intent `c` equal to key `a` with intent `bc`. So the number of parts goes first, and before each part its length, all as 64-bit little-endian numbers. Different lists of parts always give different bytes. Version 0.1 had no such rule, and its way of adding bytes together made different intents collide.
 
-## Suggested architectures
+**Nonce: 24 bytes, explicit, required.** Version 0.1 had none, so the same key and intent always gave the same keystream. 24 bytes is enough to pick at random: after 2^80 messages the odds of a repeat are about 2^-33.
 
-Three established directions to choose from. None preferred; the chooser should pick what they can defend in analysis.
+**Authentication: available, separate.** `encipher` alone does not authenticate. `seal` adds a 256-bit tag over key, intent, nonce and ciphertext, computed in its own domain (encrypt, then authenticate). `open` checks the tag before it deciphers. The sponge gives this for free, so it was worth having. A single-pass duplex mode would be faster. Two passes are easier to describe and to check.
 
-### ARX (Add-Rotate-XOR), ChaCha20-inspired
+## What was kept
 
-- **Ops:** 64-bit or 32-bit addition, bitwise rotation, XOR.
-- **Precedent:** ChaCha20 (Bernstein, 2008), BLAKE3.
-- **Fit for the framing:** Rotations are natural for Rhythm; XOR for Polarity and Causality; modular addition for Correspondence.
-- **Pro:** Simple, fast, well-studied, side-channel tolerant.
-- **Con:** No direct analogue for the DFT in Vibration — the "frequency domain" framing becomes metaphorical rather than literal.
+- The seven stages, with their names and principles.
+- The seven parts of the state, one per principle. They are names for groups of words, and after one firing every word depends on every other. They are not seven engines.
+- Encrypting and decrypting are the same act (*Solve et Coagula*).
+- No cryptographic dependencies.
+- The label: research artifact.
 
-### Sponge construction (Keccak-inspired)
+## The checklist from the old page
 
-- **Ops:** Large state (e.g., 1600 bits), a single permutation applied between absorb/squeeze phases.
-- **Precedent:** Keccak / SHA-3 (NIST, 2015).
-- **Fit for the framing:** The seven stages can live inside the permutation; absorb ↔ Calcination, squeeze ↔ Coagulation.
-- **Pro:** Hash and stream cipher share machinery. Duplex mode gives intent-keyed encryption cleanly.
-- **Con:** Larger state, more complex permutation to design.
+| Asked for | Result | How to check |
+|---|---|---|
+| Same bits on every platform | Same known answers in debug, release and wasm32, and from a separate Python program | `tests/kat.rs`, `tests/reference.py` |
+| Avalanche 0.5 ± 0.01 on 10k inputs | 127.990 / 256 = 0.49996 on 100k inputs of 64 bytes | `analysis.txt`, part 1 |
+| Uniform bytes | chi² of 215.9 for the hash and 239.4 for the keystream, 255 expected, standard deviation 22.6 | part 4 |
+| Keystream period | See below | |
+| Keystream looks random over large samples | 64 MiB, bytes and pairs | part 4 |
+| No collisions in 10^6 inputs | Weak test: 256-bit collisions would never show up by chance. Collisions of 32-bit pieces match the birthday estimate | part 5 |
+| 100 MB/s | Above it on the author's machine. Run it on yours | `cargo run --release --bin purify`, last lines |
 
-### Feistel network, 7 rounds
+**Period.** The keystream is the orbit of a permutation of 2^1024 states, so it does repeat in the end. For a random permutation, the odds that a given state sits on a cycle shorter than 2^k are about 2^(k−1024). This assumes that the permutation behaves like a random one. It is an argument and not a proof.
 
-- **Ops:** Split state in half, apply round function to one half, XOR into the other, swap.
-- **Precedent:** DES, Blowfish, Camellia; provably invertible regardless of round function.
-- **Fit for the framing:** Seven rounds = seven principles, one per round. Preserves symbolic resonance.
-- **Pro:** Invertibility is free. Clear structure.
-- **Con:** Round function quality is everything; designing a good one is non-trivial.
+## Known limits
 
-## Mapping each principle to integer operations
+- No cryptanalysis: differential, linear, rotational, algebraic. Rotational attacks deserve a look first, because G has only the round constants to break the symmetry.
+- The permutation is invertible and nothing is erased between firings. Whoever captures the full state can run the cipher backwards.
+- No measurement of timing on compiled code.
 
-One compact suggestion (not prescriptive):
+## If you want to help
 
-| Principle      | Integer operation                                                        |
-|----------------|--------------------------------------------------------------------------|
-| Mentalism      | Byte absorption into a canonical state representation                    |
-| Correspondence | Invertible linear map over GF(2) (matrix × vector in Z/2Z)              |
-| Vibration      | Integer mixing: NTT over a small prime field, or ARX permutation rounds  |
-| Polarity       | Bitwise complement / rotation as spectrum position (no more \[0,1\] floats)|
-| Rhythm         | Round counter + prime-offset rotations (e.g., `state = rotate(state, ROT[round_idx % 7])`) |
-| Causality      | Running XOR hash of all produced output bytes (FNV-style is fine)        |
-| Generation     | Integer LCG or xorshift + a mask derived from the key                    |
-
-## Quality bar for "good enough to claim"
-
-Minimum properties before claiming anything beyond "illustrative":
-
-- **Bit-identical across platforms.** Same input → same output on x86, ARM, WASM, any target.
-- **Avalanche ratio** on the hash: 0.5 ± 0.01 on a 10k-input sample.
-- **Byte distribution** uniform (χ² close to expected under null).
-- **Keystream period** on the cipher established (or bounded with argument). No short cycles.
-- **Distinguishing attack resistance** — keystream should be statistically indistinguishable from random over large samples.
-- **Zero collisions** on the hash within a 10^6 random input sample.
-- **Performance** at least 100 MB/s single-threaded on a modern laptop, or document why not.
-
-These are necessary, not sufficient. Serious deployment needs more (differential/linear cryptanalysis, peer review).
-
-## How to contribute
-
-1. Fork the repo: <https://github.com/Jc-asastu/kybalion>
-2. Pick one artifact to rework (start with the hash — smaller scope).
-3. Implement on integers, keeping the trait architecture and the seven-stage structure.
-4. Add tests: roundtrip, avalanche, distribution, collisions, platform-determinism.
-5. Open a PR with:
-   - Your architecture choice and reasoning
-   - The mapping from principle to integer op
-   - Test results
-   - A short "here's what I preserved, here's what I changed" section in the PR description
-6. The maintainer commits to reviewing within 2 weeks and co-crediting.
-
-A partial contribution (just the hash, or just the cipher) is welcome. The two artifacts are independent.
-
-## Roadmap note
-
-The maintainer (Juan) plans to take on the **hash rework** as a learning project after the current round of paper submissions lands. The **cipher rework** remains open to contribution — it is more involved and benefits from outside eyes.
-
----
-
-*If you are reading this and find the framing interesting but feel the cryptography is under-developed — you are right, and that is what this document is for. Improve it.*
+Attack it. Start with fewer rounds: `ferment(&mut state, rounds)` is public for that. A distinguisher on 3 or 4 rounds would already say something useful. Open an issue at <https://github.com/Jc-asastu/kybalion>.
