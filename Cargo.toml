@@ -2,7 +2,6 @@
 name = "hermetic"
 version = "0.2.0"
 edition = "2021"
-rust-version = "1.84"
 description = "The Seven Hermetic Principles as Rust traits with explicit, testable laws. Research artifact, not production cryptography."
 license = "MIT"
 repository = "https://github.com/Jc-asastu/kybalion"
