@@ -68,6 +68,18 @@ proptest! {
         prop_assert!(unrelated(&base, &keystream(&key, &intent, &other_nonce)));
     }
 
+    /// Every firing gives a new block: no two of the first ten look alike.
+    #[test]
+    fn the_keystream_does_not_repeat(key in bytes(50), intent in bytes(50), nonce: Nonce) {
+        let keystream = encipher(&key, &intent, &nonce, &[0; 640]);
+        let blocks: Vec<&[u8]> = keystream.chunks(64).collect();
+        for i in 0..blocks.len() {
+            for j in 0..i {
+                prop_assert!(unrelated(blocks[i], blocks[j]), "blocks {} and {}", j, i);
+            }
+        }
+    }
+
     /// Key "ab" with intent "c" is not key "a" with intent "bc".
     #[test]
     fn key_and_intent_do_not_run_together(

@@ -289,7 +289,7 @@ root = stone of domain Cause over encode(all ids in order)
 
 The plane is one byte (Physical 0, Mental 1, Spiritual 2). The depth is 4 bytes: 0 for a first cause, otherwise one more than the deepest parent.
 
-An `id` always has at least 5 parts and its fourth part has 4 bytes. A `root` has parts of 32 bytes only. The two are never the same input.
+An `id` always has at least 4 parts, and its fourth part has 4 bytes. A `root` has parts of 32 bytes only. The two are never the same input.
 
 ## 12. Essences
 
