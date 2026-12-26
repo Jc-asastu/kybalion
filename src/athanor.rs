@@ -17,7 +17,7 @@
 // The names label the stages. They are not the reason the stages mix well: the
 // mixing function is G from BLAKE2b (RFC 7693, section 3.1) with the message
 // words left out. "Vibration" in stage II is a metaphor. Nothing is decomposed
-// into frequencies here; the exact transform is in principles/vibration.rs.
+// into frequencies here. Kybalion has the exact transform, apart from this file.
 //
 // Research artifact. Nobody has cryptanalysed this construction.
 // ============================================================================

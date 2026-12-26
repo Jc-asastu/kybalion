@@ -129,6 +129,7 @@ src/
   wasm.rs                # bindings for the playground
 tests/
   laws.rs                # every law, with impostors
+  cipher.rs              # what the cipher promises, and what it does not
   regression.rs          # the attacks on version 0.1
   kat.rs, kat.txt        # known answers
   reference.py           # separate implementation that wrote them

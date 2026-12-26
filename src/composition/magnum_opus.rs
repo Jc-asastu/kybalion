@@ -35,8 +35,8 @@ pub struct MagnumOpus {
 }
 
 // Written by hand so that printing a cipher never prints its secret state.
-impl std::fmt::Debug for MagnumOpus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for MagnumOpus {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("MagnumOpus")
             .field("bytes_produced", &self.bytes_produced)
             .finish_non_exhaustive()
