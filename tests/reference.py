@@ -1,4 +1,4 @@
-"""Reference for the hash and the cipher, written from SPECIFICATION.md.
+"""Reference for the hash and the cipher, written from SPECIFICATION.md in kybalion.
 
 It shares no code with the Rust crate and favours clarity over speed. It writes
 the test vectors that tests/kat.rs checks:
