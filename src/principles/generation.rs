@@ -193,10 +193,10 @@ impl EmergentNumber {
             ("unity", value == 1),
             ("prime", is_prime(value)),
             ("perfect_square", value > 0 && value.isqrt().pow(2) == value),
-            ("even", value > 0 && value % 2 == 0),
+            ("even", value > 0 && value.is_multiple_of(2)),
             ("odd", value % 2 == 1),
             ("fibonacci", is_fibonacci(value)),
-            ("divisible_by_9", value > 0 && value % 9 == 0),
+            ("divisible_by_9", value > 0 && value.is_multiple_of(9)),
         ];
         let properties = tests.iter().filter(|t| t.1).map(|t| t.0).collect();
         Self { value, properties }
@@ -214,7 +214,7 @@ fn is_prime(n: u64) -> bool {
     if n < 2 {
         return false;
     }
-    if let Some(p) = BASES.iter().find(|&p| n % p == 0) {
+    if let Some(p) = BASES.iter().find(|&p| n.is_multiple_of(*p)) {
         return n == *p;
     }
     let twos = (n - 1).trailing_zeros();

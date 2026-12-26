@@ -455,7 +455,7 @@ fn pendulums() -> impl Strategy<Value = Pendulum> {
 fn least_period(pattern: &[u8]) -> usize {
     let n = pattern.len();
     (1..=n)
-        .find(|&p| n % p == 0 && (0..n).all(|i| pattern[i] == pattern[(i + p) % n]))
+        .find(|&p| n.is_multiple_of(p) && (0..n).all(|i| pattern[i] == pattern[(i + p) % n]))
         .unwrap()
 }
 

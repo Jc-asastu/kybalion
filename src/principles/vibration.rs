@@ -167,7 +167,9 @@ fn evaluate(values: &[u64], root: u64) -> Vec<u64> {
 /// 2^32 * 3 * 5 * 17 * 257 * 65537.
 fn root_of_unity(n: usize) -> Option<u64> {
     let n = n as u64;
-    (n != 0 && (PRIME - 1) % n == 0).then(|| pow_mod(GENERATOR, (PRIME - 1) / n, PRIME))
+    (PRIME - 1)
+        .is_multiple_of(n)
+        .then(|| pow_mod(GENERATOR, (PRIME - 1) / n, PRIME))
 }
 
 /// The exact spectrum of a sequence. Values are read modulo [`PRIME`].
