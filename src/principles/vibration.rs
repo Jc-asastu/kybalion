@@ -2,17 +2,31 @@
 // III. VIBRATION — The Principle of Frequency
 // "Nothing rests; everything moves; everything vibrates."
 //
-// Axiom: All information has a frequency signature. Static data is an illusion.
-// Everything is a waveform sampled at a point in time.
+// Reading: a sequence can be described by its values or by its frequencies. The
+// Fourier transform moves between the two descriptions.
 //
-// Connection to quantum computing:
-// - A qubit in superposition IS a vibrating state
-// - The Quantum Fourier Transform decomposes states into frequency components
-// - Shor's algorithm works because it finds the PERIOD (rhythm) of a function
-//   by analyzing its VIBRATION (frequency spectrum)
-// - Grover's algorithm amplifies the AMPLITUDE of the target state's vibration
+// Two transforms, for two purposes:
 //
-// This principle makes frequency a first-class computational concept.
+//   ntt / intt   Exact. Integers modulo the prime 2^64 - 2^32 + 1, where 7 plays
+//                the role of e^(2*pi*i). No rounding, so the laws are equalities.
+//   Spectrum     The discrete Fourier transform in f64. Approximate, but its
+//                frequencies, amplitudes and phases can be read and plotted.
+//
+// Laws of the exact transform (a, b sequences of the same length n):
+//   V1. There and back:   intt(ntt(a)) = a
+//   V2. Linear:           ntt(x*a + y*b) = x*ntt(a) + y*ntt(b)
+//   V3. Convolution:      ntt(a (*) b) = ntt(a) . ntt(b)
+//       Mixing every value with every other, below, is one product per frequency,
+//       above. V3 is a homomorphism in the sense of Correspondence.
+//
+// Laws of the analytic view, for bytes:
+//   V4. There and back:   Spectrum::from_bytes(d).to_bytes(d.len()) = d
+//   V5. Mirror:           bin n-k is the conjugate of bin k, so for real data the
+//                         bins 0..=n/2 are enough to rebuild everything.
+//
+// Resonance, harmony and attunement below are metaphors: small formulas with
+// musical names. `resonates_with` is a very loose test. About 73% of all
+// frequency ratios between 1 and 2 pass it (see `resonance_is_a_loose_test`).
 // ============================================================================
 
 use std::f64::consts::PI;
@@ -45,9 +59,9 @@ pub trait Vibration: Debug {
         self.amplitude() * (2.0 * PI * self.frequency() * t + self.phase()).sin()
     }
 
-    /// Can this vibration resonate with another?
-    /// Resonance occurs when frequencies form a simple ratio (p/q where p,q are small integers).
-    /// Octave = 2:1, Fifth = 3:2, Fourth = 4:3, etc.
+    /// Is the ratio of the two frequencies close to p/q with q <= 8?
+    /// Octave = 2:1, fifth = 3:2, fourth = 4:3. A metaphor with a loose tolerance:
+    /// most ratios pass.
     fn resonates_with<V: Vibration>(&self, other: &V) -> bool {
         let f1 = self.frequency();
         let f2 = other.frequency();
@@ -56,8 +70,7 @@ pub trait Vibration: Debug {
         }
         let ratio = if f1 > f2 { f1 / f2 } else { f2 / f1 };
 
-        // Check simple integer ratios up to 8:1 (8 octaves)
-        // A ratio is "simple" if p/q ≈ ratio where p and q are small
+        // Ratios from 1:1 up to 8:1 (three octaves)
         for q in 1..=8u32 {
             for p in q..=(q * 8) {
                 let target = p as f64 / q as f64;
@@ -112,14 +125,72 @@ impl Vibration for Waveform {
 }
 
 // ============================================================================
+// THE EXACT TRANSFORM — number-theoretic transform
+// ============================================================================
+
+/// The prime 2^64 - 2^32 + 1.
+pub const PRIME: u64 = 0xffff_ffff_0000_0001;
+
+/// Every nonzero residue is a power of 7.
+const GENERATOR: u64 = 7;
+
+pub(crate) fn mul_mod(a: u64, b: u64, m: u64) -> u64 {
+    (a as u128 * b as u128 % m as u128) as u64
+}
+
+pub(crate) fn pow_mod(mut base: u64, mut exponent: u64, m: u64) -> u64 {
+    let mut result = 1 % m;
+    while exponent > 0 {
+        if exponent & 1 == 1 {
+            result = mul_mod(result, base, m);
+        }
+        base = mul_mod(base, base, m);
+        exponent >>= 1;
+    }
+    result
+}
+
+/// Evaluate the polynomial with these coefficients at every power of `root`.
+// ponytail: O(n^2), straight from the definition. Use butterflies if n grows past a few thousand.
+fn evaluate(values: &[u64], root: u64) -> Vec<u64> {
+    (0..values.len() as u64)
+        .map(|k| {
+            let x = pow_mod(root, k, PRIME);
+            values.iter().rev().fold(0, |sum, &v| {
+                ((mul_mod(sum, x, PRIME) as u128 + v as u128) % PRIME as u128) as u64
+            })
+        })
+        .collect()
+}
+
+/// An n-th root of unity, if there is one: n must divide PRIME - 1, which is
+/// 2^32 * 3 * 5 * 17 * 257 * 65537.
+fn root_of_unity(n: usize) -> Option<u64> {
+    let n = n as u64;
+    (n != 0 && (PRIME - 1) % n == 0).then(|| pow_mod(GENERATOR, (PRIME - 1) / n, PRIME))
+}
+
+/// The exact spectrum of a sequence. Values are read modulo [`PRIME`].
+/// `None` if the length does not divide PRIME - 1. Every power of two up to 2^32
+/// does.
+pub fn ntt(values: &[u64]) -> Option<Vec<u64>> {
+    Some(evaluate(values, root_of_unity(values.len())?))
+}
+
+/// The sequence with this exact spectrum.
+pub fn intt(spectrum: &[u64]) -> Option<Vec<u64>> {
+    let n = spectrum.len() as u64;
+    let inverse = |x| pow_mod(x, PRIME - 2, PRIME);
+    let unscaled = evaluate(spectrum, inverse(root_of_unity(spectrum.len())?));
+    Some(unscaled.iter().map(|&v| mul_mod(v, inverse(n), PRIME)).collect())
+}
+
+// ============================================================================
 // SPECTRUM — The frequency decomposition of any data
 // ============================================================================
 
-/// A Spectrum is the vibrational fingerprint of information.
-/// Just as white light contains all colors, all data contains frequencies.
-///
-/// This is the Discrete Fourier Transform reframed:
-/// every byte sequence has a frequency signature — its vibrational essence.
+/// The discrete Fourier transform of a byte sequence: one waveform per bin.
+/// Computed in f64, so this is for looking, not for hashing.
 #[derive(Debug, Clone)]
 pub struct Spectrum {
     /// Frequency components: (frequency, amplitude, phase)
@@ -127,10 +198,7 @@ pub struct Spectrum {
 }
 
 impl Spectrum {
-    /// Decompose raw bytes into their vibrational spectrum.
-    /// This is the hermetic DFT — revealing the hidden frequencies in matter.
-    ///
-    /// "To understand the vibration is to understand the thing."
+    /// Decompose bytes into frequencies.
     pub fn from_bytes(data: &[u8]) -> Self {
         let n = data.len();
         if n == 0 {
@@ -140,7 +208,7 @@ impl Spectrum {
         let mut components = Vec::new();
         let samples: Vec<f64> = data.iter().map(|&b| b as f64).collect();
 
-        // Full DFT — we need ALL frequency bins for perfect reconstruction
+        // All n bins. Bins past n/2 mirror the first half (law V5).
         for k in 0..n {
             let mut real = 0.0;
             let mut imag = 0.0;
@@ -155,7 +223,7 @@ impl Spectrum {
             let phase = imag.atan2(real);
             let frequency = k as f64 / n as f64;
 
-            // Filter out near-zero vibrations — they carry no manifest energy
+            // Drop bins that are zero up to rounding
             if amplitude > 1e-10 {
                 components.push(Waveform::new(frequency, amplitude, phase));
             }
@@ -164,8 +232,7 @@ impl Spectrum {
         Self { components }
     }
 
-    /// Reconstruct data from its spectrum — materialization from vibration.
-    /// "Raising or lowering the vibration causes a change in manifestation."
+    /// Rebuild the bytes. `length` must be the length of the original data.
     pub fn to_bytes(&self, length: usize) -> Vec<u8> {
         let mut samples = vec![0.0_f64; length];
         let n = length as f64;
@@ -183,14 +250,13 @@ impl Spectrum {
             }
         }
 
-        // Clamp to byte range — manifestation in the physical plane has limits
         samples
             .iter()
             .map(|&s| s.round().clamp(0.0, 255.0) as u8)
             .collect()
     }
 
-    /// The dominant vibration — the fundamental frequency of the data
+    /// The strongest bin, leaving out the constant part
     pub fn dominant(&self) -> Option<&Waveform> {
         self.components
             .iter()
@@ -198,12 +264,12 @@ impl Spectrum {
             .max_by(|a, b| a.amp.partial_cmp(&b.amp).unwrap())
     }
 
-    /// Total vibrational energy — the "intensity" of this information
+    /// Root of the summed squared amplitudes
     pub fn energy(&self) -> f64 {
         self.components.iter().map(|w| w.amp * w.amp).sum::<f64>().sqrt()
     }
 
-    /// Number of significant vibrations — the "complexity" of the information
+    /// Number of bins with amplitude above 0.01
     pub fn complexity(&self) -> usize {
         self.components.iter().filter(|w| w.amp > 0.01).count()
     }
@@ -213,16 +279,14 @@ impl Spectrum {
 // HARMONIC OPERATIONS — manipulate vibration directly
 // ============================================================================
 
-/// Harmonize two waveforms — if they resonate, they combine constructively.
-/// If they don't, the result carries the dissonance.
+/// Combine two waveforms. A metaphor, not acoustics: two real tones add up only
+/// when their frequencies and phases match.
 pub fn harmonize(a: &Waveform, b: &Waveform) -> HarmonicResult {
     if a.resonates_with(b) {
-        // Constructive interference — the frequencies amplify
         let combined_amp = a.amp + b.amp;
         let avg_phase = (a.phi + b.phi) / 2.0;
         HarmonicResult::Harmony(Waveform::new(a.freq, combined_amp, avg_phase))
     } else {
-        // Dissonance — the frequencies clash
         let beat_freq = (a.freq - b.freq).abs();
         HarmonicResult::Dissonance {
             beat_frequency: beat_freq,
@@ -231,9 +295,7 @@ pub fn harmonize(a: &Waveform, b: &Waveform) -> HarmonicResult {
     }
 }
 
-/// Attune a waveform — shift its frequency toward a target.
-/// This is vibrational transmutation: changing the rate of vibration
-/// changes the nature of the manifestation.
+/// Attune a waveform: move its frequency toward a target.
 pub fn attune(wave: &Waveform, target_freq: f64, degree: f64) -> Waveform {
     let degree = degree.clamp(0.0, 1.0);
     let new_freq = wave.freq + (target_freq - wave.freq) * degree;
@@ -247,7 +309,7 @@ pub enum HarmonicResult {
     /// Frequencies clash — produces a beat frequency (audible as roughness)
     Dissonance {
         beat_frequency: f64,
-        tension: f64, // 0.0 = maximum dissonance, 1.0 = near harmony
+        tension: f64, // 1.0 when the ratio is a whole number, 0.5 when it is halfway
     },
 }
 
@@ -255,15 +317,14 @@ pub enum HarmonicResult {
 // VIBRATION for primitive types — everything vibrates
 // ============================================================================
 
-/// Bytes vibrate at their value frequency — dense, physical plane vibration
+/// A byte vibrates at its own value
 impl Vibration for u8 {
     fn frequency(&self) -> f64 {
         *self as f64
     }
 }
 
-/// Strings vibrate at the sum of their character frequencies
-/// (simplified gematria — every character contributes to the vibration)
+/// A string vibrates at the sum of its code points, a simplified gematria
 impl Vibration for String {
     fn frequency(&self) -> f64 {
         self.chars().map(|c| c as u32 as f64).sum::<f64>()
@@ -345,12 +406,43 @@ mod tests {
 
     #[test]
     fn spectrum_roundtrip() {
-        // Data → Spectrum → Data should preserve information
-        // This is: matter → vibration → matter (the hermetic cycle)
         let original = vec![72, 101, 114, 109, 101, 115]; // "Hermes" in ASCII
         let spectrum = Spectrum::from_bytes(&original);
         let restored = spectrum.to_bytes(original.len());
         assert_eq!(original, restored);
+    }
+
+    #[test]
+    fn a_wrong_sign_reverses_time() {
+        // An early bug gave [72, 115, 101, 109, 114, 101] back. It was blamed on
+        // using half of the bins. It was the sign of the phase: conjugating every
+        // bin plays the data backwards.
+        let original = vec![72, 101, 114, 109, 101, 115];
+        let mut spectrum = Spectrum::from_bytes(&original);
+        spectrum.components.iter_mut().for_each(|w| w.phi = -w.phi);
+        assert_eq!(spectrum.to_bytes(6), [72, 115, 101, 109, 114, 101]);
+    }
+
+    #[test]
+    fn exact_transform_by_hand() {
+        // The spectrum of an impulse is flat. The first bin is the sum.
+        assert_eq!(ntt(&[1, 0, 0, 0]), Some(vec![1, 1, 1, 1]));
+        assert_eq!(ntt(&[1, 2, 3, 4]).unwrap()[0], 10);
+        // 7 has no proper power equal to 1, so 7^((p-1)/n) really has order n.
+        for factor in [2, 3, 5, 17, 257, 65537] {
+            assert_ne!(pow_mod(GENERATOR, (PRIME - 1) / factor, PRIME), 1);
+        }
+        assert_eq!(ntt(&[]), None);
+        assert_eq!(ntt(&[1; 7]), None); // 7 does not divide p - 1
+    }
+
+    #[test]
+    fn resonance_is_a_loose_test() {
+        let base = Waveform::pure(1000.0);
+        let passing = (0..100_000)
+            .filter(|i| base.resonates_with(&Waveform::pure(1000.0 + *i as f64 / 100.0)))
+            .count();
+        assert!((72_000..74_000).contains(&passing), "{passing} of 100000");
     }
 
     #[test]
@@ -375,7 +467,7 @@ mod tests {
     #[test]
     fn waveform_sampling() {
         let wave = Waveform::pure(1.0); // 1 Hz
-        // At t=0: sin(0) = 0
+                                        // At t=0: sin(0) = 0
         assert!(wave.sample(0.0).abs() < 1e-10);
         // At t=0.25: sin(π/2) = 1 (peak)
         assert!((wave.sample(0.25) - 1.0).abs() < 1e-10);
@@ -385,12 +477,9 @@ mod tests {
 
     #[test]
     fn string_vibration() {
-        // "HERMES" has a different vibration than "hermes" (different plane of expression)
         let upper = "HERMES".to_string();
         let lower = "hermes".to_string();
         assert_ne!(upper.frequency(), lower.frequency());
-        // But they resonate — same word, different octave of expression
-        // (uppercase letters are exactly 32 less than lowercase in ASCII)
     }
 
     #[test]
@@ -401,7 +490,6 @@ mod tests {
         let simple_energy = Spectrum::from_bytes(&simple).energy();
         let complex_energy = Spectrum::from_bytes(&complex).energy();
 
-        // More varied data has more vibrational energy
         assert!(complex_energy > simple_energy);
     }
 }
