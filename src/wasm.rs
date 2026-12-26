@@ -5,6 +5,7 @@
 // ============================================================================
 
 use crate::composition::{from_hex, hermetic_hash, magnum_opus, to_hex};
+use crate::principles::correspondence::hebrew_letter_value;
 use crate::principles::polarity::{Gate, Qubit, H, S, X, Z};
 use wasm_bindgen::prelude::*;
 
@@ -51,6 +52,12 @@ pub fn decipher(key: &[u8], intent: &[u8], nonce_hex: &str, ciphertext_hex: &str
         &nonce(nonce_hex)?,
         &ciphertext,
     ))
+}
+
+/// Standard value of a Hebrew letter, or 0 for anything else.
+#[wasm_bindgen]
+pub fn letter_value(letter: char) -> u32 {
+    hebrew_letter_value(letter).unwrap_or(0) as u32
 }
 
 /// The qubit of the playground.
