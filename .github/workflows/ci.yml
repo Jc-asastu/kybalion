@@ -1,0 +1,50 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test
+      - run: cargo test --release
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+
+  # The same known answers from Python, from WebAssembly and from the playground.
+  known-answers:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash # with pipefail
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tests/reference.py | diff - tests/kat.txt
+      - run: node playground/check.mjs
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo install wasm-pack --version 0.14.0 --locked
+      - run: wasm-pack test --node -- --test kat
+      - run: wasm-pack test --node --release -- --test kat
+
+  # Fixed seeds: the published numbers must come out the same.
+  analysis:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo run --release --bin purify | diff - analysis.txt
