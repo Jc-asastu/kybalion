@@ -8,6 +8,8 @@
 
 ---
 
+> **Note, version 0.2.** The appendices describe version 0.1. Several of the things those 87 tests were said to show were false: see "What was wrong before" in the [README](README.md).
+
 ## Appendix A: Repository Structure
 
 ```
