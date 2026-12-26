@@ -6,8 +6,8 @@
 //
 // The stages live in src/athanor.rs. This file feeds them a message.
 //
-// Integers only. The first version used f64, sin and cos, and gave a different
-// digest for every one of 2000 inputs under a second math library.
+// Integers only. The first version used f64, sin and cos, and gave other digests
+// with another math library (attack 5 in tests/regression.rs).
 //
 // NOT cryptanalysed. Do not use it where a real hash is needed.
 // ============================================================================

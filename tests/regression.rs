@@ -298,6 +298,23 @@ fn attack_3_works_on_the_old_hadamard() {
     assert_eq!(wrong_hadamards(gate), TRIES);
 }
 
+/// Why one law is not enough: the old gate is its own inverse, as a Hadamard gate
+/// should be. Only H X H = Z tells it apart.
+#[test]
+fn the_old_hadamard_passes_h_h_and_fails_h_x_h() {
+    let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
+    let x = |(theta, phi): (f64, f64)| (1.0 - theta, -phi);
+    let mut r = Random(3);
+    for _ in 0..TRIES {
+        let state = (r.unit(), r.unit() * 2.0 * PI);
+        assert!(near(old::hadamard(old::hadamard(state)), state));
+
+        // Z keeps theta. The old H X H does not, except at the equator.
+        let (theta, _) = old::hadamard(x(old::hadamard(state)));
+        assert!((theta - (1.0 - state.0)).abs() < 1e-9);
+    }
+}
+
 // ============================================================================
 // 4. A forge that threw the seed away
 // ============================================================================
