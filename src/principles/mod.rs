@@ -1,12 +1,13 @@
-// The Seven Hermetic Principles — as computational primitives
+// The Seven Hermetic Principles as traits with laws.
 //
-// Each module defines a trait (type class) that any type can implement
-// to participate in hermetic computation.
+// Every module says which laws its trait must obey. tests/laws.rs checks them on
+// thousands of random cases, and shows for each principle an impostor that breaks
+// them, so we know the laws can fail.
 
-pub mod mentalism;
+pub mod causality;
 pub mod correspondence;
-pub mod vibration;
+pub mod generation;
+pub mod mentalism;
 pub mod polarity;
 pub mod rhythm;
-pub mod causality;
-pub mod generation;
+pub mod vibration;
