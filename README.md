@@ -4,7 +4,7 @@
 
 A research artifact and a teaching tool. Not production cryptography.
 
-**[Interactive Playground](https://jc-asastu.github.io/kybalion/)** | [Specification](SPECIFICATION.md) | [Paper (draft)](paper/hermetic-computing.md) | [Research notes](RESEARCH.md) | [Genesis](GENESIS.md) | [Opus, the collaboration story](https://github.com/Jc-asastu/opus)
+**[Interactive Playground](https://jc-asastu.github.io/kybalion/)** | [Specification](SPECIFICATION.md) | [Paper (draft)](paper/hermetic-computing.md) | [Research notes](RESEARCH.md) | [Genesis](GENESIS.md)
 
 [![The qubit in the playground: prepare states, apply gates, measure](docs/qubit-demo.gif)](https://jc-asastu.github.io/kybalion/)
 
@@ -161,7 +161,7 @@ We do not know of earlier work that writes the seven principles as traits with l
 
 ## Genesis
 
-This framework was built in a single 46-day session with an AI collaborator, by an author with no programming experience at the start. The process is the subject of **[Opus](https://github.com/Jc-asastu/opus)**, a six-chapter account of the collaboration. The first night is told in [Genesis](GENESIS.md).
+This framework was built in a single 46-day session with an AI collaborator, by an author with no programming experience at the start. The first night is told in [Genesis](GENESIS.md).
 
 ---
 
@@ -190,7 +190,6 @@ Juan Cruz Maisu, `juancmaisu@outlook.com`, [github.com/Jc-asastu](https://github
 Currently in a self-directed musical phase, building instruments (see [ÉTER PRISMA](https://github.com/Jc-asastu/eter-prisma), a spectral dispersion VST3/CLAP plugin) alongside darkpsy production, while research continues in parallel:
 
 - [Hermetic Computing](https://github.com/Jc-asastu/kybalion): this repository
-- [Opus](https://github.com/Jc-asastu/opus): the collaboration story behind it
 - [Proof of Context (papers)](https://github.com/Jc-asastu/proof-of-context): v0.6 framework + v0.1 applied to verifiable inference
 - [Proof of Context reference implementation](https://github.com/Jc-asastu/proof-of-context-impl): Rust crate
 - [intent-cipher](https://crates.io/crates/intent-cipher): the cipher as a published crate
