@@ -198,7 +198,7 @@ impl Histogram {
     }
 
     fn add(&mut self, data: &[u8]) {
-        for pair in data.chunks_exact(2) {
+        for pair in data.as_chunks::<2>().0 {
             self.bytes[pair[0] as usize] += 1;
             self.bytes[pair[1] as usize] += 1;
             self.pairs[pair[0] as usize * 256 + pair[1] as usize] += 1;

@@ -141,8 +141,8 @@ fn distill(s: &State) -> [u64; 4] {
 /// VII. Coagulation: words to bytes, little-endian.
 fn coagulate(words: [u64; 4]) -> [u8; 32] {
     let mut stone = [0u8; 32];
-    for (bytes, word) in stone.chunks_exact_mut(8).zip(words) {
-        bytes.copy_from_slice(&word.to_le_bytes());
+    for (bytes, word) in stone.as_chunks_mut().0.iter_mut().zip(words) {
+        *bytes = word.to_le_bytes();
     }
     stone
 }

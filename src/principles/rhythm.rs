@@ -177,7 +177,7 @@ pub fn detect_period(values: &[f64]) -> Option<PeriodDetection> {
     }
 
     let (period, difference) = best;
-    (difference < 0.7).then(|| PeriodDetection {
+    (difference < 0.7).then_some(PeriodDetection {
         period,
         confidence: 1.0 - difference,
         frequency: 1.0 / period as f64,

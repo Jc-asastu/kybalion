@@ -196,7 +196,7 @@ impl Qubit {
     /// Scale two amplitudes to norm 1. `None` if they are zero or not finite.
     pub fn new(alpha: Complex, beta: Complex) -> Option<Self> {
         let norm = (norm_squared(alpha) + norm_squared(beta)).sqrt();
-        (norm.is_finite() && norm > 0.0).then(|| Self {
+        (norm.is_finite() && norm > 0.0).then_some(Self {
             alpha: (alpha.0 / norm, alpha.1 / norm),
             beta: (beta.0 / norm, beta.1 / norm),
         })
