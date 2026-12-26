@@ -1,290 +1,317 @@
 // ============================================================================
 // VI. CAUSE AND EFFECT — The Principle of Causality
-// "Every cause has its effect; every effect has its cause;
-//  everything happens according to Law; Chance is but a name for Law
-//  not recognized."
+// "Every Cause has its Effect; every Effect has its Cause; everything happens
+//  according to Law; Chance is but a name for Law not recognized."
 //
-// Axiom: Every state transition has a traceable causal chain.
-// Non-determinism is an illusion of incomplete observation.
-// The master moves from being an effect to being a cause.
+// Reading: a value that carries where it came from, and a ledger of such values in
+// which nothing can be changed without it showing.
 //
-// In cryptography:
-// - The blockchain IS a causal chain — each block caused by the previous
-// - Merkle trees are causal DAGs — every leaf is traceable to the root
-// - Digital signatures prove causation — "this entity caused this message"
-// - Zero-knowledge proofs prove causation without revealing the chain
+// Laws:
+//   K1. The id commits:     change the value, the description, the plane, the depth
+//                           or any parent, and the id changes
+//   K2. No missing causes:  a chain refuses an effect whose causes it does not hold
+//   K3. No quiet changes:   a chain with any altered event does not load
+//   K4. Full lineage:       trace(id) is the event and all of its ancestors, through
+//                           every parent
+//   K5. The root commits:   change, drop, add or reorder events and the root changes
 //
-// In quantum computing:
-// - Entanglement IS causality across distance — measuring one causes the other
-// - Decoherence is causal chain collapse — environmental causes destroy superposition
-// - Quantum teleportation requires a classical causal channel alongside the quantum one
+// K1, K3 and K5 hold up to collisions of the hash, which has not been cryptanalysed.
+//
+// What the chain does not prove:
+//   - That a description is true. The id covers the words "doubled", not the act.
+//   - That nobody rewrote everything. Whoever holds the whole chain can compute a new
+//     consistent one. Keep the root somewhere else and compare. Blockchains add
+//     signatures and consensus for this; there is none here.
+//
+// "Chance is but a name for Law not recognized" is the Kybalion's claim, not a result
+// of physics. Bell's theorem rules out local hidden causes for quantum outcomes. And
+// entangled particles are correlated without one measurement causing the other: no
+// signal passes between them.
 // ============================================================================
 
-use super::mentalism::Plane;
+use super::mentalism::{Mentalism, Plane};
+use crate::athanor::{Athanor, Domain};
+use std::collections::HashSet;
 use std::fmt;
 
-/// Unique identifier for a causal event
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CausalId(u64);
+/// 256-bit identifier of a causal event, computed from its content.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CausalId([u8; 32]);
 
 impl CausalId {
-    fn from_content(content: &[u8]) -> Self {
-        // Simple hash for ID — not cryptographic, just unique
-        let mut hash: u64 = 0xcbf29ce484222325; // FNV offset basis
-        for &byte in content {
-            hash ^= byte as u64;
-            hash = hash.wrapping_mul(0x100000001b3); // FNV prime
-        }
-        CausalId(hash)
+    fn commit(essence: &[u8], description: &str, plane: Plane, depth: u32, parents: &[CausalId]) -> Self {
+        let (plane, depth) = ([plane as u8], depth.to_le_bytes());
+        let mut parts: Vec<&[u8]> = vec![essence, description.as_bytes(), &plane, &depth];
+        parts.extend(parents.iter().map(|p| &p.0[..]));
+        CausalId(Athanor::of_parts(Domain::Cause, &parts).stone())
     }
 }
 
+/// The first eight bytes. Compare ids with `==`, not by their short form.
 impl fmt::Display for CausalId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:016x}", self.0)
+        self.0[..8].iter().try_for_each(|b| write!(f, "{b:02x}"))
     }
 }
 
-/// A value with full causal provenance — it knows WHERE it came from,
-/// WHY it exists, and WHAT it has caused.
+impl fmt::Debug for CausalId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self}")
+    }
+}
+
+/// A value that knows where it came from.
 #[derive(Debug, Clone)]
-pub struct Causal<T: fmt::Debug + Clone> {
+pub struct Causal<T: Mentalism> {
     pub value: T,
     pub id: CausalId,
     pub origin: Origin,
     pub plane: Plane,
-    pub depth: u32, // how many causes deep in the chain
+    /// Longest path back to a First Cause
+    pub depth: u32,
 }
 
 #[derive(Debug, Clone)]
 pub enum Origin {
-    /// First Cause — the Unmoved Mover. No prior cause.
-    /// In computation: user input, system initialization, external event.
-    Prima {
-        intent: String,
-    },
-    /// Derived from one or more prior causes.
+    /// First Cause: input from outside.
+    Prima { intent: String },
+    /// Derived from one or more causes.
     Derived {
         description: String,
         parents: Vec<CausalId>,
     },
 }
 
-impl<T: fmt::Debug + Clone> Causal<T> {
-    /// Originate a new causal chain — the First Cause.
-    /// "In the beginning was the Word, and the Word was with God."
+impl<T: Mentalism> Causal<T> {
+    /// Begin a chain.
     pub fn originate(value: T, intent: &str) -> Self {
-        let id = CausalId::from_content(intent.as_bytes());
+        let plane = Plane::Mental;
         Self {
+            id: CausalId::commit(&value.to_essence(), intent, plane, 0, &[]),
             value,
-            id,
             origin: Origin::Prima {
                 intent: intent.to_string(),
             },
-            plane: Plane::Mental,
+            plane,
             depth: 0,
         }
     }
 
-    /// Propagate: cause produces effect. The chain extends.
-    /// The new value is causally linked to this one.
-    pub fn propagate<U: fmt::Debug + Clone>(
-        &self,
-        f: impl FnOnce(&T) -> U,
-        description: &str,
-    ) -> Causal<U> {
-        let new_value = f(&self.value);
-        let id_source = format!("{}:{}", self.id, description);
-        Causal {
-            value: new_value,
-            id: CausalId::from_content(id_source.as_bytes()),
+    fn derive(value: T, description: &str, plane: Plane, depth: u32, parents: Vec<CausalId>) -> Self {
+        Self {
+            id: CausalId::commit(&value.to_essence(), description, plane, depth, &parents),
+            value,
             origin: Origin::Derived {
                 description: description.to_string(),
-                parents: vec![self.id],
+                parents,
             },
-            plane: self.plane,
-            depth: self.depth + 1,
+            plane,
+            depth,
         }
     }
 
-    /// Merge: multiple causes produce one effect.
-    /// This is the causal junction — a confluence of chains.
-    pub fn merge<U: fmt::Debug + Clone>(
+    /// One cause, one effect.
+    pub fn propagate<U: Mentalism>(&self, f: impl FnOnce(&T) -> U, description: &str) -> Causal<U> {
+        let value = f(&self.value);
+        Causal::derive(value, description, self.plane, self.depth + 1, vec![self.id])
+    }
+
+    /// Several causes, one effect.
+    pub fn merge<U: Mentalism>(
         causes: &[&Causal<T>],
         f: impl FnOnce(&[&T]) -> U,
         description: &str,
     ) -> Causal<U> {
         let values: Vec<&T> = causes.iter().map(|c| &c.value).collect();
-        let new_value = f(&values);
-
-        let parent_ids: Vec<CausalId> = causes.iter().map(|c| c.id).collect();
-        let id_source = format!(
-            "merge:{}:{}",
-            parent_ids.iter().map(|id| format!("{}", id)).collect::<Vec<_>>().join("+"),
-            description
-        );
-        let max_depth = causes.iter().map(|c| c.depth).max().unwrap_or(0);
-
-        Causal {
-            value: new_value,
-            id: CausalId::from_content(id_source.as_bytes()),
-            origin: Origin::Derived {
-                description: description.to_string(),
-                parents: parent_ids,
-            },
-            plane: Plane::Mental,
-            depth: max_depth + 1,
-        }
+        let depth = causes.iter().map(|c| c.depth).max().unwrap_or(0) + 1;
+        let parents = causes.iter().map(|c| c.id).collect();
+        Causal::derive(f(&values), description, Plane::Mental, depth, parents)
     }
 
-    /// Transcend: rise above the current causal plane.
-    /// The master becomes cause rather than effect by moving to a higher plane.
-    pub fn transcend(mut self, target: Plane) -> Self {
-        self.plane = target;
-        self
+    /// The same value on another plane. That is also a change, so it is recorded as
+    /// an effect of this event.
+    pub fn transcend(&self, target: Plane) -> Self {
+        Self::derive(
+            self.value.clone(),
+            "transcend",
+            target,
+            self.depth + 1,
+            vec![self.id],
+        )
     }
 
-    /// Is this a First Cause (no parents)?
     pub fn is_prima(&self) -> bool {
         matches!(self.origin, Origin::Prima { .. })
     }
 
-    /// Get parent IDs (empty for Prima)
-    pub fn parent_ids(&self) -> Vec<CausalId> {
+    /// Empty for a First Cause.
+    pub fn parent_ids(&self) -> &[CausalId] {
         match &self.origin {
-            Origin::Prima { .. } => vec![],
-            Origin::Derived { parents, .. } => parents.clone(),
+            Origin::Prima { .. } => &[],
+            Origin::Derived { parents, .. } => parents,
         }
     }
 }
 
-impl<T: fmt::Debug + Clone> fmt::Display for Causal<T> {
+impl<T: Mentalism> fmt::Display for Causal<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let origin_str = match &self.origin {
-            Origin::Prima { intent } => format!("Prima(\"{}\")", intent),
+        write!(f, "[{}] depth={} plane={:?} ", self.id, self.depth, self.plane)?;
+        match &self.origin {
+            Origin::Prima { intent } => write!(f, "Prima(\"{intent}\")"),
             Origin::Derived { description, parents } => {
-                format!(
-                    "Derived(\"{}\", from {} cause{})",
-                    description,
-                    parents.len(),
-                    if parents.len() == 1 { "" } else { "s" }
-                )
+                write!(f, "Derived(\"{description}\", causes: {})", parents.len())
             }
-        };
-        write!(
-            f,
-            "[{}] depth={} plane={:?} origin={}",
-            self.id, self.depth, self.plane, origin_str
-        )
+        }
     }
 }
 
 // ============================================================================
-// CAUSAL CHAIN — The ledger of causation
+// CAUSAL CHAIN
 // ============================================================================
 
-/// A CausalChain records the complete history of causation.
-/// This resembles a blockchain in shape — an immutable sequence of
-/// causal events, each linked to its predecessors.
-#[derive(Debug)]
-pub struct CausalChain {
-    events: Vec<CausalEvent>,
-}
-
-#[derive(Debug, Clone)]
+/// One line of the ledger, with everything its id commits to.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CausalEvent {
     pub id: CausalId,
+    /// The recorded value, as bytes
+    pub essence: Vec<u8>,
     pub description: String,
     pub parents: Vec<CausalId>,
     pub depth: u32,
     pub plane: Plane,
 }
 
+/// Why an event does not belong in a chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Broken {
+    /// The content does not match the id.
+    Altered(CausalId),
+    /// A cause is not in the chain before its effect.
+    MissingCause { effect: CausalId, cause: CausalId },
+    /// The depth is not one more than the deepest cause, or an effect has no cause.
+    WrongDepth(CausalId),
+}
+
+/// An append-only ledger. Every event in it has passed every check, because
+/// [`record`](Self::record) and [`from_events`](Self::from_events) are the only
+/// ways in.
+#[derive(Debug, Clone, Default)]
+pub struct CausalChain {
+    events: Vec<CausalEvent>,
+}
+
 impl CausalChain {
     pub fn new() -> Self {
-        Self { events: Vec::new() }
+        Self::default()
     }
 
-    /// Record a causal event
-    pub fn record<T: fmt::Debug + Clone>(&mut self, causal: &Causal<T>) {
-        let (description, parents) = match &causal.origin {
-            Origin::Prima { intent } => (intent.clone(), vec![]),
-            Origin::Derived {
-                description,
-                parents,
-            } => (description.clone(), parents.clone()),
-        };
-
-        self.events.push(CausalEvent {
+    /// Add an event. Its causes must be in the chain already. Adding the same event
+    /// twice changes nothing.
+    pub fn record<T: Mentalism>(&mut self, causal: &Causal<T>) -> Result<(), Broken> {
+        let (Origin::Prima { intent: text }
+        | Origin::Derived {
+            description: text, ..
+        }) = &causal.origin;
+        self.push(CausalEvent {
             id: causal.id,
-            description,
-            parents,
+            essence: causal.value.to_essence(),
+            description: text.clone(),
+            parents: causal.parent_ids().to_vec(),
             depth: causal.depth,
             plane: causal.plane,
-        });
+        })
     }
 
-    /// Trace the full lineage of an event back to its First Cause
-    pub fn trace(&self, id: CausalId) -> Vec<&CausalEvent> {
-        let mut lineage = Vec::new();
-        let mut current = Some(id);
+    /// Load a chain that came from somewhere else. Fails at the first event that was
+    /// altered or whose causes are missing.
+    pub fn from_events(events: impl IntoIterator<Item = CausalEvent>) -> Result<Self, Broken> {
+        let mut chain = Self::new();
+        events.into_iter().try_for_each(|event| chain.push(event))?;
+        Ok(chain)
+    }
 
-        while let Some(cid) = current {
-            if let Some(event) = self.events.iter().find(|e| e.id == cid) {
-                lineage.push(event);
-                current = event.parents.first().copied();
-            } else {
-                break;
-            }
+    // ponytail: linear search per parent. Index by id if chains grow past a few thousand.
+    fn push(&mut self, e: CausalEvent) -> Result<(), Broken> {
+        if CausalId::commit(&e.essence, &e.description, e.plane, e.depth, &e.parents) != e.id {
+            return Err(Broken::Altered(e.id));
         }
-
-        lineage
+        let mut depth = 0;
+        for &cause in &e.parents {
+            let parent = self
+                .find(cause)
+                .ok_or(Broken::MissingCause { effect: e.id, cause })?;
+            depth = depth.max(parent.depth + 1);
+        }
+        if depth != e.depth {
+            return Err(Broken::WrongDepth(e.id));
+        }
+        if self.find(e.id).is_none() {
+            self.events.push(e);
+        }
+        Ok(())
     }
 
-    /// How many events in the chain?
+    pub fn find(&self, id: CausalId) -> Option<&CausalEvent> {
+        self.events.iter().find(|e| e.id == id)
+    }
+
+    /// The event and all of its ancestors, latest first. Empty if the id is unknown.
+    pub fn trace(&self, id: CausalId) -> Vec<&CausalEvent> {
+        let mut wanted = HashSet::from([id]);
+        // Causes always come before effects, so one pass backwards finds them all.
+        let backwards = self.events.iter().rev();
+        backwards
+            .filter(|e| {
+                let found = wanted.contains(&e.id);
+                if found {
+                    wanted.extend(&e.parents);
+                }
+                found
+            })
+            .collect()
+    }
+
+    /// One id for the whole chain, in order. Keep a copy elsewhere to notice a chain
+    /// that was cut short or rewritten from the start.
+    pub fn root(&self) -> CausalId {
+        let ids: Vec<&[u8]> = self.events.iter().map(|e| &e.id.0[..]).collect();
+        CausalId(Athanor::of_parts(Domain::Cause, &ids).stone())
+    }
+
+    pub fn events(&self) -> &[CausalEvent] {
+        &self.events
+    }
+
     pub fn len(&self) -> usize {
         self.events.len()
-    }
-
-    /// Maximum causal depth
-    pub fn max_depth(&self) -> u32 {
-        self.events.iter().map(|e| e.depth).max().unwrap_or(0)
     }
 
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
-}
 
-impl Default for CausalChain {
-    fn default() -> Self {
-        Self::new()
+    pub fn max_depth(&self) -> u32 {
+        self.events.iter().map(|e| e.depth).max().unwrap_or(0)
     }
 }
 
 impl fmt::Display for CausalChain {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "Causal Chain ({} events, max depth {}):", self.len(), self.max_depth())?;
+        writeln!(
+            f,
+            "Causal Chain ({} events, max depth {}):",
+            self.len(),
+            self.max_depth()
+        )?;
         for event in &self.events {
             let indent = "  ".repeat(event.depth as usize + 1);
-            let parent_str = if event.parents.is_empty() {
+            let parents: Vec<String> = event.parents.iter().map(|p| p.to_string()).collect();
+            let causes = if parents.is_empty() {
                 "PRIMA".to_string()
             } else {
-                event
-                    .parents
-                    .iter()
-                    .map(|p| format!("{:.8}", format!("{}", p)))
-                    .collect::<Vec<_>>()
-                    .join(" + ")
+                parents.join(" + ")
             };
-            writeln!(
-                f,
-                "{}[{}] {} ← {}",
-                indent,
-                &format!("{}", event.id)[..8],
-                event.description,
-                parent_str
-            )?;
+            writeln!(f, "{indent}[{}] {} ← {causes}", event.id, event.description)?;
         }
         Ok(())
     }
@@ -295,98 +322,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn originate_is_prima() {
-        let cause: Causal<i32> = Causal::originate(42, "the answer");
-        assert!(cause.is_prima());
-        assert_eq!(cause.depth, 0);
-        assert!(cause.parent_ids().is_empty());
+    fn a_small_history() {
+        let three = Causal::originate(3u64, "three");
+        let four = Causal::originate(4u64, "four");
+        let sum = Causal::merge(&[&three, &four], |v| v[0] + v[1], "sum");
+        let word = sum.propagate(|x| format!("{x:x}"), "spelled");
+        let risen = word.transcend(Plane::Spiritual);
+        assert_eq!((sum.value, word.value.as_str()), (7, "7"));
+        assert_eq!((risen.depth, risen.plane), (3, Plane::Spiritual));
+        assert!(three.is_prima() && !sum.is_prima());
+
+        let mut chain = CausalChain::new();
+        chain.record(&three).unwrap();
+        chain.record(&four).unwrap();
+        chain.record(&sum).unwrap();
+        chain.record(&word).unwrap();
+        chain.record(&word).unwrap(); // again: no change
+        chain.record(&risen).unwrap();
+        assert_eq!((chain.len(), chain.max_depth()), (5, 3));
+
+        // Both causes of the sum are in the lineage.
+        let lineage = chain.trace(risen.id);
+        let names: Vec<&str> = lineage.iter().map(|e| e.description.as_str()).collect();
+        assert_eq!(names, ["transcend", "spelled", "sum", "four", "three"]);
     }
 
     #[test]
-    fn propagation_extends_chain() {
-        let first = Causal::originate(10, "seed");
-        let second = first.propagate(|x| x * 2, "doubled");
-        let third = second.propagate(|x| x + 1, "incremented");
-
-        assert_eq!(second.value, 20);
-        assert_eq!(third.value, 21);
-        assert_eq!(second.depth, 1);
-        assert_eq!(third.depth, 2);
-        assert!(!second.is_prima());
-    }
-
-    #[test]
-    fn ids_are_deterministic() {
-        let a = Causal::originate(42, "the answer");
-        let b = Causal::originate(42, "the answer");
-        assert_eq!(a.id, b.id); // same intent = same ID
-    }
-
-    #[test]
-    fn different_intents_different_ids() {
-        let a = Causal::originate(42, "the answer");
-        let b = Causal::originate(42, "another answer");
-        assert_ne!(a.id, b.id);
-    }
-
-    #[test]
-    fn merge_multiple_causes() {
-        let a = Causal::originate(3, "three");
-        let b = Causal::originate(4, "four");
-
-        let merged = Causal::merge(
-            &[&a, &b],
-            |values| values.iter().map(|&&v| v).sum::<i32>(),
-            "sum of causes",
+    fn effects_without_causes_are_refused() {
+        let mut chain = CausalChain::new();
+        let first = Causal::originate(1u64, "first");
+        let second = first.propagate(|x| x + 1, "second");
+        assert_eq!(
+            chain.record(&second),
+            Err(Broken::MissingCause {
+                effect: second.id,
+                cause: first.id
+            })
         );
-
-        assert_eq!(merged.value, 7);
-        assert_eq!(merged.depth, 1);
-        assert_eq!(merged.parent_ids().len(), 2);
+        let nothing: [&Causal<u64>; 0] = [];
+        let orphan = Causal::merge(&nothing, |_| 0u64, "from nothing");
+        assert_eq!(chain.record(&orphan), Err(Broken::WrongDepth(orphan.id)));
     }
 
     #[test]
-    fn transcend_changes_plane() {
-        let mundane = Causal::originate(42, "earthly concern");
-        assert_eq!(mundane.plane, Plane::Mental);
-
-        let transcended = mundane.transcend(Plane::Spiritual);
-        assert_eq!(transcended.plane, Plane::Spiritual);
-    }
-
-    #[test]
-    fn causal_chain_traces_lineage() {
-        let mut chain = CausalChain::new();
-
-        let genesis = Causal::originate(1, "genesis");
-        chain.record(&genesis);
-
-        let second = genesis.propagate(|x| x + 1, "increment");
-        chain.record(&second);
-
-        let third = second.propagate(|x| x * 3, "triple");
-        chain.record(&third);
-
-        // Trace from third back to genesis
-        let lineage = chain.trace(third.id);
-        assert_eq!(lineage.len(), 3);
-        assert_eq!(lineage[0].depth, 2); // most recent first
-        assert_eq!(lineage[2].depth, 0); // genesis last
-    }
-
-    #[test]
-    fn chain_records_all_events() {
-        let mut chain = CausalChain::new();
-
-        let a = Causal::originate(1, "alpha");
-        let b = Causal::originate(2, "beta");
-        chain.record(&a);
-        chain.record(&b);
-
-        let c = a.propagate(|x| x + 10, "from alpha");
-        chain.record(&c);
-
-        assert_eq!(chain.len(), 3);
-        assert_eq!(chain.max_depth(), 1);
+    fn a_value_changed_after_the_fact_is_refused() {
+        let mut gold = Causal::originate(100u64, "gold in the chest");
+        gold.value = 1000;
+        assert_eq!(CausalChain::new().record(&gold), Err(Broken::Altered(gold.id)));
     }
 }

@@ -2,6 +2,8 @@
 
 > *This document is not technical. It is the story of how this framework came to exist. Read the [Whitepaper](WHITEPAPER.md) for the science. Read this for the truth.*
 
+> **Note, added with version 0.2.** The story below is left as it was written. Some technical claims in it did not hold: the additive "homomorphism" was not one, the Hadamard gate was wrong on almost every state, two different intents could give the same keystream, and the tests did not catch any of it. The README lists the faults under ["What was wrong before"](README.md#what-was-wrong-before).
+
 ---
 
 ## The Question

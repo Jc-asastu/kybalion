@@ -1,197 +1,179 @@
 # Hermetic Computing
 
-**A computational reading of the Seven Hermetic Principles as cryptographic and quantum-computing concepts, implemented in Rust.**
+**The Seven Hermetic Principles, read as Rust traits with laws that can fail.**
 
-A research artifact and educational framework, not production cryptography.
+A research artifact and a teaching tool. Not production cryptography.
 
-**[Try the Interactive Playground](https://jc-asastu.github.io/kybalion/)** | [Whitepaper](WHITEPAPER.md) | [Genesis](GENESIS.md) | [Research](RESEARCH.md) | [Paper (draft)](paper/hermetic-computing.md) | [Opus — the collaboration story](https://github.com/Jc-asastu/opus)
+**[Interactive Playground](https://jc-asastu.github.io/kybalion/)** | [Specification](SPECIFICATION.md) | [Paper (draft)](paper/hermetic-computing.md) | [Research notes](RESEARCH.md) | [Genesis](GENESIS.md)
 
-[![The Qubit, live in the interactive playground — prepare states, apply gates, watch superposition dissolve and reconstitute](docs/qubit-demo.gif)](https://jc-asastu.github.io/kybalion/)
+[![The qubit in the playground: prepare states, apply gates, measure](docs/qubit-demo.gif)](https://jc-asastu.github.io/kybalion/)
 
-*Click the qubit to enter the playground — page V of the codex.*
+*Click the qubit to enter the playground. It is page V of the codex.*
 
-```
-Tests:           87 passed, 0 failed
-Avalanche ratio: 0.5001 (measured on a test sample, single-platform)
-Dependencies:    1 (num-traits)
-```
-
-> **Status.** This project explores analogies between hermetic philosophy and modern computation. The cryptographic artifacts here use floating-point arithmetic, have not been formally cryptanalyzed, and are not cross-platform deterministic at the bit level. Do not use them to protect real data. For that, use an audited library (`ring`, `rustls`, `age`, `libsodium`).
+> **Status.** Nobody has cryptanalysed the hash or the cipher in this repository. Do not protect real data with them. Use an audited library (`ring`, `rustls`, `age`, `libsodium`).
 
 ---
 
 ## What this is
 
-A computational exploration of the Seven Hermetic Principles (Kybalion, 1908) through implementation. Each principle is framed as a Rust trait and mapped to an established computational or cryptographic concept. The mapping is a *reading*. The code illustrates the correspondence, it does not establish it as a mathematical theorem.
+The Kybalion (1908) lists seven principles. This project gives each one a Rust trait, and gives each trait laws: statements that a wrong implementation breaks. Property tests check every law on thousands of random cases. For each principle there is also an impostor, something that looks right and breaks the law, to show that the test can fail.
 
-| Hermetic Principle | Computational Analogue | Implementation |
-|---|---|---|
-| **Mentalism** — "The All is Mind" | Information as substrate | `trait Mentalism` |
-| **Correspondence** — "As above, so below" | Structure-preserving maps (group homomorphism) | `trait Correspondence` — the additive case is analogous to the defining property of homomorphic encryption |
-| **Vibration** — "Everything vibrates" | Frequency-domain representation (DFT) | `Spectrum` — DFT / IDFT roundtrip |
-| **Polarity** — "Opposites are the same" | Continuous duals (qubits, spectral logic) | `Qubit` satisfies `trait Polarity` |
-| **Rhythm** — "Everything flows" | Cyclic computation, timing dampening | `Pendulum` — analogous to constant-time execution |
-| **Causality** — "Every cause has its effect" | Provenance (blockchain-like) | `CausalChain` |
-| **Generation** — "Everything creates" | Generative-formative dynamics (GAN-like) | `KeyForge` |
+Where a hermetic idea does not carry a law, the text says so and calls it a metaphor.
 
-From these primitives, two artifacts:
+| Principle | Reading | Laws | Only a metaphor |
+|---|---|---|---|
+| **Mentalism** | A value is what can be written down and read back | Encoding loses nothing; each value has one encoding | The three planes |
+| **Correspondence** | A map that keeps structure (homomorphism) | `veil(a) + veil(b) = veil(a + b)`; the way back exists when the veil is odd | Any link to homomorphic *encryption* |
+| **Vibration** | The same data, seen as values or as frequencies | Exact transform in integers (NTT): there and back, linear, convolution | Resonance, harmony |
+| **Polarity** | Opposites are two ends of one scale | Qubit with complex amplitudes: `H² = I`, `HXH = Z`, global phase is invisible, relative phase is not | "Between the poles" as a full picture of a qubit |
+| **Rhythm** | What returns after a fixed number of steps | Exact return; equal swings; the least period is found | Constant-time code; Shor's algorithm |
+| **Causality** | A value that carries where it came from | Ids commit to value, parents and description; altered chains do not load | Blockchain: there is no consensus and no signature |
+| **Generation** | One force proposes, another decides | The whole seed counts; the form is kept; no bias from the choice | Emergence is a definition, not a law |
 
-### The Hermetic Hash (256-bit, illustrative)
+The laws are written at the top of each file in [`src/principles`](src/principles), and tested in [`tests/laws.rs`](tests/laws.rs). Some are simple, and the files say which.
 
-A hash composed of seven stages drawn from alchemical language:
+The contribution is the reading. The mathematics is old and none of the cryptography is new.
+
+---
+
+## Two artifacts
+
+Both use one engine, the [athanor](src/athanor.rs): a sponge over a 1024-bit permutation made of additions, rotations and XORs. It uses integers only, so the output does not depend on a math library. The mixing step is the function G of BLAKE2b ([RFC 7693](https://www.rfc-editor.org/rfc/rfc7693)). The reasons for each choice are in [INTEGER-REWORK.md](INTEGER-REWORK.md).
+
+### The Hermetic Hash (256 bits)
 
 ```
 Calcination → Dissolution → Separation → Conjunction → Fermentation → Distillation → Coagulation
 ```
 
-Measured avalanche ratio of 0.5001 on the test set. Uses `f64`, `sin`, `cos`, and a DFT internally, so the output is **not guaranteed bit-identical across platforms or libm implementations**. Appropriate as a demonstration of how the seven stages can compose into a mixing function; inappropriate as a production hash. Not subjected to differential, linear, or preimage analysis.
-
-### The Magnum Opus (Stream Cipher, illustrative)
-
-A stream cipher where an "intent" (an arbitrary byte string supplied alongside the key) is mixed into the key schedule and thus into the keystream.
-
 ```rust
-// Same key, different intent → different keystream → different ciphertext
-let c1 = encipher(b"my_key", b"protect medical records", plaintext);
-let c2 = encipher(b"my_key", b"conceal financial data",  plaintext);
-assert_ne!(c1, c2);
+use hermetic::composition::{hermetic_hash::hermetic_hash, to_hex};
 
-// Wrong intent → bytes diverge
-let wrong = decipher(b"my_key", b"wrong intent", &c1);
-assert_ne!(plaintext, wrong);
+let stone = hermetic_hash(b"As above, so below");
+assert_eq!(to_hex(&stone), "35c1fd3803ee7de7642638ee95598e26ec44438f2581eb0b4ae0675ecbee0994");
 ```
 
-**What this actually is.** Functionally, `intent` is additional key material, closer to a nonce than to a semantic policy. The cipher does not interpret the *meaning* of the intent string; it hashes its bytes into the key derivation. Framing that input as "intent" is a naming/UX choice, not a new cryptographic primitive.
+### The Magnum Opus (stream cipher)
 
-**What this is not.** Cryptographic constructions that bind purpose or policy to encryption in a rigorous sense (Attribute-Based Encryption from Sahai–Waters 2005, Functional Encryption from Boneh–Sahai–Waters 2011) are formally defined and substantially more rigorous than this artifact. This work is not in that lineage; it is an illustrative sketch.
+A key, an intent and a nonce go in, a keystream comes out. The **intent** is extra key material that people can read: say why you encrypt, and the reader has to say it too. The cipher does not understand the words. It only makes sure that different bytes are a different input.
+
+```rust
+use hermetic::composition::magnum_opus::{encipher, open, seal, NONCE_LEN};
+
+// Pick a new random nonce for every message. Reusing one reveals the XOR of the messages.
+let nonce: [u8; NONCE_LEN] = random_bytes();
+
+let sealed = seal(b"my key", b"protect medical records", &nonce, b"the message");
+assert_eq!(open(b"my key", b"protect medical records", &nonce, &sealed).unwrap(), b"the message");
+assert_eq!(open(b"my key", b"sell medical records", &nonce, &sealed), None);
+```
+
+`encipher` and `decipher` do the same without the 32-byte tag. They do not notice a changed message.
+
+Encryption that enforces a purpose with a proof exists: attribute-based and functional encryption. This is not that.
 
 ---
 
-## Readings we found interesting
-
-These are *readings* of correspondence, not proofs.
-
-### Correspondence as additive homomorphism
-
-```
-veil(a) + veil(b) = veil(a + b)   // when the map is linear
-```
-
-"As above, so below" captures the structural shape of a group homomorphism. Full homomorphic encryption (Gentry, 2009) requires both addition *and* multiplication on encrypted data; the additive case alone is much weaker.
-
-### The qubit as a polar entity
-
-|0⟩ and |1⟩ sit at the endpoints of a continuous spectrum; superposition lives between them. The `Qubit` type satisfies `trait Polarity` (a compatible description, not a discovery).
-
-### Hadamard as *Solve et Coagula*
-
-`H|0⟩ = |+⟩`, `H|+⟩ = |0⟩`, `H² = I`. The Hadamard gate is an involution, matching the alchemical pattern of dissolution-and-reconstitution. Many operations are involutions (NOT, XOR-with-fixed-key, bit-reversal); Hadamard is an elegant one.
-
-### Polarity and phase
-
-|+⟩ and |−⟩ have identical measurement probabilities but different global phase. Standard QM; the contribution here is vocabulary, not physics.
-
-### Emergence in composition
-
-```rust
-let r = EmergentNumber::emerge(&a, &b);
-// r may acquire properties (e.g. perfect_square) absent from both a and b.
-```
-
-A compact illustration of a phenomenon long studied in complexity theory and systems science: composition can produce properties absent from parts.
-
----
-
-## Quick Start
+## Check it yourself
 
 ```bash
 git clone https://github.com/Jc-asastu/kybalion.git
 cd kybalion
-cargo test
-cargo run --bin hermetic
-cargo run --bin purify
+
+cargo test                                    # laws, attacks, known answers
+cargo run --bin principles                    # a walk through the seven principles
+cargo run --release --bin purify              # the statistics in analysis.txt
+wasm-pack test --node -- --test kat           # the same known answers in WebAssembly
+python tests/reference.py | diff - tests/kat.txt   # and from a separate Python program
+node playground/check.mjs                     # and from the file the playground loads
 ```
 
-### Hash
+What the analysis says ([`analysis.txt`](analysis.txt), fixed seeds, no platform-dependent math):
 
-```rust
-use hermetic::composition::hermetic_hash::*;
-let hash = hermetic_hash(b"As above, so below");
-println!("{}", hash_to_hex(&hash));
-```
+- Flip one bit of a 64-byte message and on average 127.990 of 256 output bits change (128 expected).
+- Over 16384 pairs (input bit, output bit) of the hash, each flips between 48.0% and 52.0% of the time in 10000 trials. A plain random number generator gives the same spread.
+- The permutation reaches full diffusion after 2 rounds. It runs 14.
+- 32-bit pieces of the hash collide as often as chance predicts.
 
-### Cipher
-
-```rust
-use hermetic::composition::magnum_opus::*;
-let ct = encipher(b"key", b"my purpose", b"secret message");
-let pt = decipher(b"key", b"my purpose", &ct);
-```
+A plain random number generator with no security passes the same statistics. They can show that something is broken. They cannot show that it is safe.
 
 ---
 
-## Project Structure
+## What was wrong before
+
+Version 0.1 (commit `4f71e0a`) had 87 passing tests and claimed more than it proved. An audit found these faults, and [`tests/regression.rs`](tests/regression.rs) keeps an attack for each of the first five. Every attack also runs against a copy of the old code, where it still works.
+
+1. Two different intents could give the same keystream. Add 1 to a byte and take 1 from the byte 32 places later.
+2. The "homomorphism" `veil(x) = x + k` was not one, and its proof hid the difference.
+3. The Hadamard gate was wrong on almost every state. It still satisfied `H² = I`, so that law alone would not have caught it. `HXH = Z` does.
+4. The key forge ignored the purpose and every seed byte after the length of the key.
+5. The hash used floating point, and gave other digests with another math library.
+6. The playground ran its own JavaScript hash and cipher, not these.
+7. The texts said that |+⟩ and |−⟩ differ in global phase. It is relative phase, and that is why it can be observed.
+
+The published crate [intent-cipher](https://crates.io/crates/intent-cipher) has fault 1 up to version 0.2.0.
+
+---
+
+## Project structure
 
 ```
 src/
-  principles/
-    mentalism.rs        # I.   Information as substrate
-    correspondence.rs   # II.  Structure-preserving maps
-    vibration.rs        # III. Frequency domain (DFT/IDFT)
-    polarity.rs         # IV.  Spectral logic + Qubit
-    rhythm.rs           # V.   Cyclic computation + timing
-    causality.rs        # VI.  Provenance chains
-    generation.rs       # VII. Generative/formative creation
+  athanor.rs             # the sponge: permutation, padding, domains
+  principles/            # one file per principle, laws at the top
   composition/
-    hermetic_hash.rs    # 256-bit hash (7 stages, illustrative)
-    magnum_opus.rs      # Intent-keyed stream cipher (illustrative)
+    hermetic_hash.rs     # the hash
+    magnum_opus.rs       # the cipher
+  bin/principles.rs      # demo
+  bin/purify.rs          # analysis
+  wasm.rs                # bindings for the playground
+tests/
+  laws.rs                # every law, with impostors
+  cipher.rs              # what the cipher promises, and what it does not
+  regression.rs          # the attacks on version 0.1
+  kat.rs, kat.txt        # known answers
+  reference.py           # separate implementation that wrote them
+docs/                    # the playground (GitHub Pages)
+playground/              # scripts that build and check docs/hermetic.js
 ```
 
 ---
 
-## Scope and Limitations
+## Limits
 
-- **Not formally cryptanalyzed.** The 87 passing tests verify correctness (roundtrips, determinism on a single platform, absence of trivial collisions on 1000 inputs, avalanche on a sample). They do **not** verify: keystream period, linear or differential resistance, distinguishing-attack margins, preimage or second-preimage resistance, or behaviour under adversarial inputs.
-- **Floating-point internals.** Both the hash and the cipher use `f64`, transcendental functions, and a DFT. Output is not guaranteed bit-identical across platforms, compilers, or math libraries. Reworking on integer arithmetic is on the roadmap.
-- **"Intent-aware" is a framing, not a cryptographic category.** See the Magnum Opus section above.
-- **Do not use this for real-world encryption or hashing.**
+- **No cryptanalysis.** Nobody has looked for differential, linear, rotational or algebraic attacks on this permutation. The mixing function is well studied inside BLAKE2b. This use of it is not.
+- **Statistics are not security.** See above.
+- **No constant-time claim.** The engine has no secret-dependent branches or table lookups in its source. Nobody has measured the compiled code.
+- **No forward secrecy.** The permutation can be run backwards. Whoever sees the full state of the cipher can recover the earlier keystream.
+- **Lengths are visible,** as in any stream cipher.
 
 ---
 
-## Prior Art
+## Related work
 
-Adjacent work read while building this:
+- Homomorphic encryption: [Paillier (1999)](https://doi.org/10.1007/3-540-48910-X_16) for addition, [Gentry (2009)](https://doi.org/10.1145/1536414.1536440) for any computation.
+- Encryption bound to a policy or a function: [Sahai and Waters (2005)](https://doi.org/10.1007/11426639_27); [Boneh, Sahai and Waters (2011)](https://doi.org/10.1007/978-3-642-19571-6_16).
+- Sponges: [Bertoni, Daemen, Peeters and Van Assche (2008)](https://doi.org/10.1007/978-3-540-78967-3_11).
 
-- **Tavares (2020)**: hermetic axioms in software architecture (not cryptography).
-- **Gentry (2009)**: fully homomorphic encryption; we borrow only the vocabulary of structure preservation.
-- **Sahai & Waters (2005); Boneh, Sahai & Waters (2011)**: Attribute-Based / Functional Encryption; formally bind policy and function to cryptographic operations. These are the rigorous cousins of the "intent" framing.
-- **Regev (2005)**: Learning With Errors / lattice-based cryptography.
-- **Philosophical / interdisciplinary**: Morgan (2018) on hermeticism and quantum physics; writings on Kabbalah and computation.
-
-We are not aware of prior work expressing the seven hermetic principles as Rust traits with executable crypto-style demonstrations. That is the framing contribution of this project. It is not a cryptographic contribution.
+We do not know of earlier work that writes the seven principles as traits with laws. We may have missed some.
 
 ---
 
 ## Genesis
 
-This framework was built in a single 46-day session with an AI collaborator, with no prior programming experience by the author at the start. The process itself is the subject of **[Opus](https://github.com/Jc-asastu/opus)** — a six-chapter account of what the collaboration actually looked like, chapter by chapter.
-
-Full narrative in [Genesis](GENESIS.md). Technical write-up in the [Whitepaper](WHITEPAPER.md).
+This framework was built in a single 46-day session with an AI collaborator, by an author with no programming experience at the start. The first night is told in [Genesis](GENESIS.md).
 
 ---
 
 ## Roadmap
 
-- [x] 7 principles as Rust traits
-- [x] Hermetic Hash (floating-point, illustrative)
-- [x] Magnum Opus (stream cipher, illustrative)
-- [x] 87 correctness tests
-- [x] Whitepaper (draft)
-- [x] Interactive playground
-- [ ] Integer-only reimplementation of hash and cipher (please see [INTEGER-REWORK.md](INTEGER-REWORK.md) for design intent and contribution invitation)
-- [ ] Formal cryptanalysis (period, bias, differential, distinguishing)
-- [ ] Paper repositioned for a philosophy-of-computing / interdisciplinary venue
-- [ ] Python / TypeScript bindings (gated on the integer rework)
+- [x] Seven principles as traits with laws, tested on random cases
+- [x] Hash and cipher on integers only
+- [x] Reproducible analysis and known answers
+- [x] Playground that runs the real code
+- [ ] Cryptanalysis by somebody else: differential, linear, rotational
+- [ ] Paper for a philosophy-of-computing or interdisciplinary venue
+- [ ] Python bindings
 
 ---
 
@@ -205,15 +187,14 @@ MIT
 
 Juan Cruz Maisu, `juancmaisu@outlook.com`, [github.com/Jc-asastu](https://github.com/Jc-asastu). Independent researcher, Buenos Aires, Argentina.
 
-Currently in a self-directed musical phase — building instruments (see [ÉTER PRISMA](https://github.com/Jc-asastu/eter-prisma), a spectral dispersion VST3/CLAP plugin) alongside darkpsy production, while research continues in parallel:
+Currently in a self-directed musical phase, building instruments (see [ÉTER PRISMA](https://github.com/Jc-asastu/eter-prisma), a spectral dispersion VST3/CLAP plugin) alongside darkpsy production, while research continues in parallel:
 
 - [Hermetic Computing](https://github.com/Jc-asastu/kybalion): this repository
-- [Opus](https://github.com/Jc-asastu/opus): the collaboration story behind it
 - [Proof of Context (papers)](https://github.com/Jc-asastu/proof-of-context): v0.6 framework + v0.1 applied to verifiable inference
 - [Proof of Context reference implementation](https://github.com/Jc-asastu/proof-of-context-impl): Rust crate
-- [intent-cipher](https://crates.io/crates/intent-cipher): published crate, stream cipher with intent-keyed schedule
+- [intent-cipher](https://crates.io/crates/intent-cipher): the cipher as a published crate
 
 ---
 
 *"The lips of wisdom are closed, except to the ears of Understanding."*
-*— The Kybalion*
+*The Kybalion*
