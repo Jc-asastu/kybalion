@@ -1,26 +1,32 @@
 [package]
 name = "hermetic"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Hermetic Computing Framework — The Seven Principles as computational primitives"
+rust-version = "1.84"
+description = "The Seven Hermetic Principles as Rust traits with explicit, testable laws. Research artifact, not production cryptography."
 license = "MIT"
 repository = "https://github.com/Jc-asastu/kybalion"
 authors = ["Juan Cruz Maisu"]
-keywords = ["cryptography", "hermetic", "hash", "post-quantum"]
-categories = ["cryptography"]
-
-[dependencies]
-num-traits = "0.2"
-wasm-bindgen = { version = "0.2", optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
-serde_json = { version = "1", optional = true }
-
-[features]
-default = []
-wasm = ["wasm-bindgen", "serde", "serde_json"]
+keywords = ["hermetic", "educational", "property-testing", "hash", "qubit"]
+categories = ["cryptography", "science"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[dev-dependencies]
-# Post-quantum crypto integration will come in Phase 2
+[dependencies]
+wasm-bindgen = { version = "0.2", optional = true }
+
+[features]
+default = []
+wasm = ["wasm-bindgen"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+proptest = "1"
+libm = "0.2" # a second math library, to show why the floating-point hash was dropped
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
